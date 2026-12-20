@@ -988,6 +988,39 @@ table.sheet tfoot tr.foot-grand td{ background:#e6d6f5; }
 .rc-two{margin-top:6px}.rc-lines{padding-top:4px}.rc-foot{margin-top:5px;padding:5px;font-size:13px}
 }
 </style>
+<style id="reportV3">
+.rc{box-shadow:0 6px 24px rgba(74,35,119,.25),inset 0 0 0 4px #fff,inset 0 0 0 6px var(--rg)}
+.rc::before{opacity:.07}
+.rc-head{position:relative;overflow:hidden;background:linear-gradient(120deg,#fff 0%,#f4edfb 45%,#e9d9f7 70%,#f3dfa0 100%)}
+.rc-head::before{content:"";position:absolute;right:-40px;top:-50px;width:170px;height:170px;border-radius:50%;background:radial-gradient(circle,rgba(214,162,30,.4),rgba(214,162,30,0) 70%)}
+.rc-head::after{content:"";position:absolute;left:-60px;bottom:-70px;width:200px;height:200px;border-radius:50%;background:radial-gradient(circle,rgba(122,76,176,.28),rgba(122,76,176,0) 70%)}
+.rc-head>*{position:relative;z-index:1}
+.rc-school{text-shadow:1px 1px 0 #fff,2px 2px 0 rgba(214,162,30,.5)}
+.rc-title{position:relative;background:linear-gradient(90deg,var(--rp),#8a56c4,var(--rp));box-shadow:0 3px 0 var(--rg),0 6px 10px rgba(0,0,0,.2)}
+.rc-title::before,.rc-title::after{content:"★";color:var(--rg);position:absolute;top:50%;transform:translateY(-50%);font-size:14px}
+.rc-title::before{left:18px}.rc-title::after{right:18px}
+.rc-info{background:var(--rl);margin:0 14px;padding:8px 12px;border-radius:10px;border:1px solid #d9c6ee}
+.rc-info div{border-bottom:1px dotted #9a7cc0}
+.rc-table{border-radius:8px;overflow:hidden;box-shadow:0 2px 6px rgba(74,35,119,.18)}
+.rc-table th{background:linear-gradient(180deg,#5f31a0,var(--rp))}
+.gb{display:inline-block;min-width:22px;height:22px;line-height:22px;border-radius:50%;color:#fff;font-weight:800;font-size:12px;font-style:normal}
+.g1,.g2{background:#1f9d55}.g3{background:#2b7de9}.g4{background:#0f9fae}.g5,.g6{background:#e0a100}.g7,.g8{background:#e8710a}.g9{background:#d62839}
+.rc-table td.pos1{background:linear-gradient(135deg,#fff3c4,#f3d36b);font-weight:bold;color:#7a5600}
+.rc-table td.pos2{background:linear-gradient(135deg,#f6f6f6,#d2d2d2);font-weight:bold}
+.rc-table td.pos3{background:linear-gradient(135deg,#fde8d2,#e8b88a);font-weight:bold}
+.rm-excellent{color:#15803d;font-weight:bold}.rm-verygood{color:#1d4ed8;font-weight:bold}.rm-good{color:#0e7490;font-weight:bold}.rm-credit{color:#b45309;font-weight:bold}.rm-pass{color:#c2410c;font-weight:bold}.rm-fail{color:#b91c1c;font-weight:bold}
+.rc-sumline{background:none;border:none;gap:8px;padding:0}
+.rc-sumline span{flex:1;text-align:center;background:linear-gradient(180deg,#fff,var(--rl));border:2px solid var(--rg);border-radius:10px;padding:4px 6px}
+.rc-box{border-radius:10px;box-shadow:0 2px 6px rgba(74,35,119,.18)}
+.rc-boxhead{border-bottom:3px solid var(--rg)}
+.chip{display:inline-block;padding:0 9px;border-radius:10px;font-weight:bold;font-size:10.5px;font-style:normal}
+.t-excellent{background:#dcfce7;color:#15803d}.t-verygood{background:#dbeafe;color:#1d4ed8}.t-good{background:#cffafe;color:#0e7490}.t-satisfactory{background:#fef3c7;color:#b45309}.t-needsimprovement{background:#fee2e2;color:#b91c1c}
+.rc-bar{height:7px;background:#e5d9f2;margin:4px 8px 6px;border-radius:5px;overflow:hidden}
+.rc-bar i{display:block;height:100%;background:linear-gradient(90deg,#1f9d55,#7bd88f);border-radius:5px}
+.rc-line{border-bottom:1px dotted #555}
+.rc-foot::before{content:"✦ ";color:var(--rg)}.rc-foot::after{content:" ✦";color:var(--rg)}
+@media print{.rc{box-shadow:inset 0 0 0 4px #fff,inset 0 0 0 6px var(--rg)}.rc-head::before,.rc-head::after{display:block}.gb{min-width:20px;height:20px;line-height:20px}}
+</style>
 </head>
 
 <body>
@@ -1281,7 +1314,7 @@ Parents
 
 <div id="reportSubjectsWrap"></div>
 
-<div class="field full">
+<div class="field full" id="reportTraitsField">
 <label>Summary Remarks (character and conduct)</label>
 <div class="form-grid">
 <div class="field"><label>Personal Development</label><select id="trait_0"><option value=""></option><option>Excellent</option><option>Very Good</option><option>Good</option><option>Satisfactory</option><option>Needs Improvement</option></select></div>
@@ -1678,6 +1711,8 @@ const USERS = {
     admin: { username:"admin", password:"admin123", name:"Mrs. Adjoa Mensah", role:"admin", photo:DEFAULT_AVATAR },
     proprietor: { username:"proprietor", password:"proprietor123", name:"The Proprietor", role:"proprietor", photo:DEFAULT_AVATAR }
 };
+
+const FACTORY_NAMES = { admin:"Mrs. Adjoa Mensah", proprietor:"The Proprietor" };
 
 const NAV_ITEMS = {
     admin:   [["dashboard","Dashboard"],["students","Students"],["attendance","Attendance"],["staff","Staff"],["announcements","Announcements"],["reports","Report Cards"],["finance","Finance"],["credentials","Logins"],["settings","My Profile"]],
@@ -2132,6 +2167,12 @@ async function handleLogin(e){
             account.staffId = mine.id;
             account.assignedClass = mine.assignedClass || "";
             account.name = mine.name || account.name;
+        }
+        if(account.role === "admin" || account.role === "proprietor"){
+            // A name or photo changed on My Profile is saved with the school data, so use it at login
+            const saved = USERS[account.role];
+            if(saved && saved.name && saved.name !== FACTORY_NAMES[account.role]) account.name = saved.name;
+            if(saved && saved.photo && saved.photo !== DEFAULT_AVATAR) account.photo = saved.photo;
         }
         if(account.role === "parent"){
             account.childIds = students.map(s => s.id);   // the server only sends this parent's own children
@@ -3996,6 +4037,21 @@ function loadReportForm(){
     headRemarksBox.disabled = !isAdminLike(currentUser.role);
     headRemarksBox.placeholder = (isAdminLike(currentUser.role)) ? "Enter remarks..." : "Only the administrator or proprietor can edit this field.";
 
+    // Parents only view the published report: hide and lock every editable field
+    const isP = currentUser.role === "parent";
+    wrap.style.display = isP ? "none" : "";
+    ["reportRemarks","reportHeadRemarks","reportReopenDate","reportPromoted","reportAttendance","reportInterest"].forEach(id=>{
+        const el = document.getElementById(id);
+        if(!el) return;
+        if(isP) el.disabled = true;
+        else if(id !== "reportRemarks" && id !== "reportHeadRemarks") el.disabled = false;
+        const f = el.closest(".field");
+        if(f) f.style.display = isP ? "none" : "";
+    });
+    const tf = document.getElementById("reportTraitsField");
+    if(tf) tf.style.display = isP ? "none" : "";
+    for(let i = 0; i < 9; i++){ const t = document.getElementById("trait_" + i); if(t) t.disabled = isP; }
+
     const savedRec = fillReportFromSaved();
     if(currentUser.role !== "parent") autoFillAttendanceSummary();
     if(currentUser.role === "parent"){
@@ -4188,6 +4244,7 @@ function buildReport(){
         document.getElementById("printableReport").innerHTML = '<p class="muted">No report card has been published for this term yet.</p>';
         return;
     }
+    if(isParent) fillReportFromSaved();   // parents always see the published version, whatever is typed in the page
     const attendanceStr = document.getElementById("reportAttendance").value || "—";
     const reopenDateRaw = document.getElementById("reportReopenDate").value;
     const reopenDateStr = reopenDateRaw
@@ -4261,7 +4318,7 @@ function buildReport(){
             subjectPositions[r.subj] = posCell;
         }
         subjectRows += r.entered
-            ? `<tr><td>${escapeHtml(r.subj)}</td><td>${r.cs}</td><td>${r.es}</td><td>${r.total}</td><td><b>${gradeFor(r.total)}</b></td><td>${posCell}</td><td>${escapeHtml(r.rm)}</td></tr>`
+            ? `<tr><td>${escapeHtml(r.subj)}</td><td>${r.cs}</td><td>${r.es}</td><td><b>${r.total}</b></td><td><span class="gb g${gradeFor(r.total)}">${gradeFor(r.total)}</span></td><td class="${posCell === "1st" ? "pos1" : posCell === "2nd" ? "pos2" : posCell === "3rd" ? "pos3" : ""}">${posCell}</td><td class="rm-${String(r.rm).toLowerCase().replace(/[^a-z]/g, "")}">${escapeHtml(r.rm)}</td></tr>`
             : `<tr><td>${escapeHtml(r.subj)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
     });
 
@@ -4288,7 +4345,7 @@ function buildReport(){
     const attRemark = attPct === null ? "" : attPct >= 90 ? "Excellent attendance" : attPct >= 75 ? "Good attendance" : attPct >= 50 ? "Fair attendance" : "Poor attendance";
     const posShort = String(positionStr).replace(/ out of.*/, "");
     const reportDate = (isParent && snapRec.publishedOn ? new Date(snapRec.publishedOn) : new Date()).toLocaleDateString("en-GB", { day:"numeric", month:"long", year:"numeric" });
-    const traitRows = TRAITS.map((t, i) => `<div class="rc-trait"><span>${t.toUpperCase()}</span><span>${escapeHtml(document.getElementById("trait_" + i).value || "")}</span></div>`).join("");
+    const traitRows = TRAITS.map((t, i) => `<div class="rc-trait"><span>${t.toUpperCase()}</span><span>${(document.getElementById("trait_" + i).value) ? `<em class="chip t-${document.getElementById("trait_" + i).value.toLowerCase().replace(/[^a-z]/g, "")}">${escapeHtml(document.getElementById("trait_" + i).value)}</em>` : ""}</span></div>`).join("");
     const termLabel = ordinal(Number(term.slice(-1))) + " Term";
     const logoSrc = document.getElementById("loginLogo").src;
 
@@ -4320,7 +4377,7 @@ function buildReport(){
             <thead><tr><th style="width:24%">SUBJECT</th><th>CLASS SCORE<br>50%</th><th>EXAMS SCORE<br>50%</th><th>TOTAL<br>100%</th><th>GRADE</th><th>POSITION</th><th style="width:16%">REMARKS</th></tr></thead>
             <tbody>${subjectRows}</tbody>
         </table>
-        <div class="rc-sumline"><span><b>Total Score:</b> ${totalScore}</span><span><b>Average:</b> ${average}</span><span><b>Overall Grade:</b> ${gradeFor(average)}</span></div>
+        <div class="rc-sumline"><span><b>Total Score:</b> ${totalScore}</span><span><b>Average:</b> ${average}</span><span><b>Overall Grade:</b> <i class="gb g${gradeFor(average)}">${gradeFor(average)}</i></span></div>
 
         <div class="rc-two">
             <div class="rc-box">
@@ -4335,6 +4392,7 @@ function buildReport(){
                         <tbody><tr><td>${termLabel}</td><td>${daysOpen}</td><td>${daysPresent}</td><td>${attRemark}</td></tr></tbody>
                     </table>
                     <div class="rc-boxhead rc-total"><span>TOTAL ATTENDANCE</span><span class="rc-pill">${escapeHtml(attendanceStr)}</span></div>
+                    ${attPct === null ? "" : `<div class="rc-bar"><i style="width:${Math.min(100, Math.round(attPct))}%"></i></div>`}
                 </div>
                 <div class="rc-box">
                     <div class="rc-boxhead">OVERALL REMARK</div>
