@@ -1020,6 +1020,15 @@ table.sheet tfoot tr.foot-grand td{ background:#e6d6f5; }
 .rc-line{border-bottom:1px dotted #555}
 .rc-foot::before{content:"✦ ";color:var(--rg)}.rc-foot::after{content:" ✦";color:var(--rg)}
 @media print{.rc{box-shadow:inset 0 0 0 4px #fff,inset 0 0 0 6px var(--rg)}.rc-head::before,.rc-head::after{display:block}.gb{min-width:20px;height:20px;line-height:20px}}
+.rc-mid .rc-hide-mid{display:none!important}
+.rc-mid .rc-two{grid-template-columns:1fr}
+.rc-mid .rc-table th:first-child{width:40%}
+.rc-mid .rc-title{width:78%}
+@media print{
+@page{size:A4 portrait;margin:8mm}
+#printableReport{position:fixed!important;left:0;top:0;width:100%}
+.report.rc{border:3px solid var(--rp)!important;padding:0!important;max-width:none!important;box-sizing:border-box;box-shadow:inset 0 0 0 4px #fff,inset 0 0 0 6px var(--rg)!important;transform-origin:top left}
+}
 </style>
 </head>
 
@@ -1292,6 +1301,13 @@ Parents
 <option>Term 1</option>
 <option>Term 2</option>
 <option>Term 3</option>
+</select>
+</div>
+<div class="field">
+<label>Report Type</label>
+<select id="reportType" onchange="loadReportForm()">
+<option value="end">End of Term Report</option>
+<option value="mid">Mid-Term Examination Report</option>
 </select>
 </div>
 <div class="field">
@@ -4004,14 +4020,19 @@ function populateReportStudentSelect(){
     loadReportForm();
 }
 
+function reportKeyFor(term, year, type){
+    return (type === "mid" ? term + " Mid" : term) + "|" + year;
+}
+
 function loadReportForm(){
     const wrap = document.getElementById("reportSubjectsWrap");
     if(!wrap) return;
     const readOnly = currentUser.role === "parent";
+    const mid = (document.getElementById("reportType") || {}).value === "mid";
     wrap.innerHTML = `
     <div class="table-wrapper">
     <table>
-    <thead><tr><th>Subject</th><th>Class Score (50)</th><th>Exam Score (50)</th><th>Grade</th><th>Teacher's Remark</th></tr></thead>
+    ${mid ? "<thead><tr><th>Subject</th><th>Mid-Term Score (100)</th><th>Grade</th><th>Teacher's Remark</th></tr></thead>" : "<thead><tr><th>Subject</th><th>Class Score (50)</th><th>Exam Score (50)</th><th>Grade</th><th>Teacher's Remark</th></tr></thead>"}
     <tbody id="reportSubjectRows"></tbody>
     </table>
     </div>`;
@@ -4021,8 +4042,10 @@ function loadReportForm(){
         rows.innerHTML += `
         <tr>
             <td>${subj}</td>
-            <td><input type="number" min="0" max="50" id="cs_${i}" style="width:70px" oninput="updateGrade(${i})" ${dis}></td>
-            <td><input type="number" min="0" max="50" id="es_${i}" style="width:70px" oninput="updateGrade(${i})" ${dis}></td>
+            ${mid
+                ? `<td><input type="number" id="cs_${i}" style="display:none"><input type="number" min="0" max="100" id="es_${i}" style="width:70px" oninput="updateGrade(${i})" ${dis}></td>`
+                : `<td><input type="number" min="0" max="50" id="cs_${i}" style="width:70px" oninput="updateGrade(${i})" ${dis}></td>
+            <td><input type="number" min="0" max="50" id="es_${i}" style="width:70px" oninput="updateGrade(${i})" ${dis}></td>`}
             <td><span id="grade_${i}">—</span></td>
             <td><input type="text" id="rm_${i}" placeholder="e.g. Very Good" style="width:100%" ${dis}></td>
         </tr>`;
@@ -4046,10 +4069,10 @@ function loadReportForm(){
         if(isP) el.disabled = true;
         else if(id !== "reportRemarks" && id !== "reportHeadRemarks") el.disabled = false;
         const f = el.closest(".field");
-        if(f) f.style.display = isP ? "none" : "";
+        if(f) f.style.display = (isP || (mid && id !== "reportRemarks" && id !== "reportHeadRemarks")) ? "none" : "";
     });
     const tf = document.getElementById("reportTraitsField");
-    if(tf) tf.style.display = isP ? "none" : "";
+    if(tf) tf.style.display = (isP || mid) ? "none" : "";
     for(let i = 0; i < 9; i++){ const t = document.getElementById("trait_" + i); if(t) t.disabled = isP; }
 
     const savedRec = fillReportFromSaved();
@@ -4065,7 +4088,7 @@ function fillReportFromSaved(){
     const sel = document.getElementById("reportStudent");
     const termEl = document.getElementById("reportTerm");
     const yearEl = document.getElementById("reportYear");
-    const fullRec = (sel && termEl && yearEl) ? (studentScores[`${termEl.value}|${yearEl.value}`] || {})[sel.value] : null;
+    const fullRec = (sel && termEl && yearEl) ? (studentScores[reportKeyFor(termEl.value, yearEl.value, (document.getElementById("reportType") || {}).value)] || {})[sel.value] : null;
     const rec = currentUser.role === "parent" ? ((fullRec && fullRec.published) || null) : fullRec;
     updatePublishStatus(fullRec);
     const setVal = (id, v) => { const el = document.getElementById(id); if(el) el.value = v; };
@@ -4107,7 +4130,7 @@ function publishReport(){
     if(currentUser.role === "parent") return;
     const sel = document.getElementById("reportStudent");
     if(!sel || !sel.value){ alert("Select a student first."); return; }
-    const key = `${document.getElementById("reportTerm").value}|${document.getElementById("reportYear").value}`;
+    const key = reportKeyFor(document.getElementById("reportTerm").value, document.getElementById("reportYear").value, document.getElementById("reportType").value);
     lastReportData = null;
     buildReport();
     const rec = (studentScores[key] || {})[Number(sel.value)];
@@ -4239,7 +4262,8 @@ function buildReport(){
     const term = document.getElementById("reportTerm").value;
     const year = document.getElementById("reportYear").value;
     const isParent = currentUser.role === "parent";
-    const snapRec = ((studentScores[`${term}|${year}`] || {})[studentId] || {}).published || null;
+    const mid = document.getElementById("reportType").value === "mid";
+    const snapRec = ((studentScores[reportKeyFor(term, year, mid ? "mid" : "end")] || {})[studentId] || {}).published || null;
     if(isParent && !snapRec){
         document.getElementById("printableReport").innerHTML = '<p class="muted">No report card has been published for this term yet.</p>';
         return;
@@ -4275,7 +4299,7 @@ function buildReport(){
     const average = subjectCount ? Math.round(totalScore/subjectCount) : 0;
 
     // 2) Save this student's scores so they can be ranked against classmates
-    const key = `${term}|${year}`;
+    const key = reportKeyFor(term, year, mid ? "mid" : "end");
     if(!isParent && subjectCount > 0){
         if(!studentScores[key]) studentScores[key] = {};
         studentScores[key][studentId] = {
@@ -4318,8 +4342,8 @@ function buildReport(){
             subjectPositions[r.subj] = posCell;
         }
         subjectRows += r.entered
-            ? `<tr><td>${escapeHtml(r.subj)}</td><td>${r.cs}</td><td>${r.es}</td><td><b>${r.total}</b></td><td><span class="gb g${gradeFor(r.total)}">${gradeFor(r.total)}</span></td><td class="${posCell === "1st" ? "pos1" : posCell === "2nd" ? "pos2" : posCell === "3rd" ? "pos3" : ""}">${posCell}</td><td class="rm-${String(r.rm).toLowerCase().replace(/[^a-z]/g, "")}">${escapeHtml(r.rm)}</td></tr>`
-            : `<tr><td>${escapeHtml(r.subj)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
+            ? `<tr><td>${escapeHtml(r.subj)}</td>${mid ? "" : `<td>${r.cs}</td><td>${r.es}</td>`}<td><b>${r.total}</b></td><td><span class="gb g${gradeFor(r.total)}">${gradeFor(r.total)}</span></td><td class="${posCell === "1st" ? "pos1" : posCell === "2nd" ? "pos2" : posCell === "3rd" ? "pos3" : ""}">${posCell}</td><td class="rm-${String(r.rm).toLowerCase().replace(/[^a-z]/g, "")}">${escapeHtml(r.rm)}</td></tr>`
+            : `<tr><td>${escapeHtml(r.subj)}</td>${mid ? "" : "<td>—</td><td>—</td>"}<td>—</td><td>—</td><td>—</td><td>—</td></tr>`;
     });
 
     // 4) Overall class position — only on the Term 3 report
@@ -4350,7 +4374,7 @@ function buildReport(){
     const logoSrc = document.getElementById("loginLogo").src;
 
     document.getElementById("printableReport").innerHTML = `
-    <div class="report rc">
+    <div class="report rc${mid ? " rc-mid" : ""}">
         <div class="rc-head">
             <img class="rc-logo" src="${logoSrc}" alt="">
             <div class="rc-headtext">
@@ -4360,32 +4384,32 @@ function buildReport(){
             </div>
             <img class="student-photo rc-photo" src="${student.photo || DEFAULT_AVATAR}" alt="">
         </div>
-        <div class="rc-title">TERMINAL REPORT</div>
+        <div class="rc-title">${mid ? "MID-TERM EXAMINATION REPORT" : "TERMINAL REPORT"}</div>
 
         <div class="rc-info">
             <div><b>NAME:</b> ${escapeHtml(student.name)}</div>
             <div><b>ACADEMIC YEAR:</b> ${escapeHtml(year)}</div>
             <div><b>CLASS:</b> ${escapeHtml(student.cls)}</div>
-            <div><b>TERM:</b> ${escapeHtml(term)}</div>
+            <div><b>TERM:</b> ${escapeHtml(term)}${mid ? " (Mid-Term)" : ""}</div>
             <div><b>NO. ON ROLL:</b> ${roll}</div>
             <div><b>CLASS POSITION:</b> ${escapeHtml(posShort)}</div>
-            <div><b>PROMOTED:</b> ${escapeHtml(document.getElementById("reportPromoted").value || "")}</div>
-            <div><b>NEXT TERM BEGINS:</b> ${escapeHtml(reopenDateStr)}</div>
+            <div class="rc-hide-mid"><b>PROMOTED:</b> ${escapeHtml(document.getElementById("reportPromoted").value || "")}</div>
+            <div class="rc-hide-mid"><b>NEXT TERM BEGINS:</b> ${escapeHtml(reopenDateStr)}</div>
         </div>
 
         <table class="rc-table">
-            <thead><tr><th style="width:24%">SUBJECT</th><th>CLASS SCORE<br>50%</th><th>EXAMS SCORE<br>50%</th><th>TOTAL<br>100%</th><th>GRADE</th><th>POSITION</th><th style="width:16%">REMARKS</th></tr></thead>
+            <thead><tr><th style="width:24%">SUBJECT</th>${mid ? "<th>SCORE<br>100%</th>" : "<th>CLASS SCORE<br>50%</th><th>EXAMS SCORE<br>50%</th><th>TOTAL<br>100%</th>"}<th>GRADE</th><th>POSITION</th><th style="width:16%">REMARKS</th></tr></thead>
             <tbody>${subjectRows}</tbody>
         </table>
-        <div class="rc-sumline"><span><b>Total Score:</b> ${totalScore}</span><span><b>Average:</b> ${average}</span><span><b>Overall Grade:</b> <i class="gb g${gradeFor(average)}">${gradeFor(average)}</i></span></div>
+        <div class="rc-sumline"><span><b>Total Score:</b> ${totalScore}</span><span><b>Average:</b> ${average}</span></div>
 
         <div class="rc-two">
-            <div class="rc-box">
+            <div class="rc-box rc-hide-mid">
                 <div class="rc-boxhead">SUMMARY REMARKS</div>
                 ${traitRows}
             </div>
             <div class="rc-stack">
-                <div class="rc-box">
+                <div class="rc-box rc-hide-mid">
                     <div class="rc-boxhead">ATTENDANCE RECORD</div>
                     <table class="rc-att">
                         <thead><tr><th>TERM</th><th>DAYS OPEN</th><th>DAYS PRESENT</th><th>REMARKS</th></tr></thead>
@@ -4402,7 +4426,7 @@ function buildReport(){
         </div>
 
         <div class="rc-lines">
-            <div class="rc-line"><b>INTEREST:</b> ${escapeHtml(document.getElementById("reportInterest").value || "")}</div>
+            <div class="rc-line rc-hide-mid"><b>INTEREST:</b> ${escapeHtml(document.getElementById("reportInterest").value || "")}</div>
             <div class="rc-line"><b>HEADTEACHER REMARKS:</b> ${escapeHtml(headRemarks)}</div>
             <div class="rc-line2">
                 <div class="rc-line"><b>HEADTEACHER SIGNATURE:</b>&nbsp;</div>
@@ -4416,7 +4440,25 @@ function buildReport(){
 
 function printReport(){
     buildReport();
-    setTimeout(()=> window.print(), 100);
+    setTimeout(()=>{
+        // Shrink the card if needed so everything fits on one A4 page
+        const rc = document.querySelector("#printableReport .rc");
+        let restore = null;
+        if(rc){
+            const pageW = 733, pageH = 1040;   // A4 minus 8mm margins, in CSS pixels
+            const oldW = rc.style.width, oldZ = rc.style.zoom;
+            rc.style.zoom = "1";
+            rc.style.width = pageW + "px";
+            const h = rc.offsetHeight;
+            const z = h > pageH ? pageH / h : 1;
+            rc.style.zoom = String(z);
+            rc.style.width = (pageW / z) + "px";
+            restore = ()=>{ rc.style.width = oldW; rc.style.zoom = oldZ; };
+        }
+        const done = ()=>{ if(restore) restore(); window.removeEventListener("afterprint", done); };
+        window.addEventListener("afterprint", done);
+        window.print();
+    }, 100);
 }
 
 /* ============ MODAL HELPERS ============ */
