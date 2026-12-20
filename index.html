@@ -3,6 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#56306f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CTG School">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Cradle to Glory School Management System</title>
 
 <style>
@@ -1277,6 +1285,7 @@ Parents
 <div id="financeTabs" class="hidden" style="display:flex;gap:8px;margin-bottom:15px;">
 <button type="button" class="btn btn-primary" id="financeTabSheet" style="width:auto;" onclick="showFinanceTab('sheet')">Fees Sheet</button>
 <button type="button" class="btn btn-light" id="financeTabRecords" onclick="showFinanceTab('records')">Record &amp; History</button>
+<button type="button" class="btn btn-light" onclick="openFeeSchedule()">Set Fees Due</button>
 </div>
 
 <div class="card hidden" id="financeSheetCard" style="margin-bottom:15px;">
@@ -1344,6 +1353,19 @@ Parents
 </div>
 
 <!-- SETTINGS / MY PROFILE -->
+<div class="page" id="page-fees">
+<div class="card">
+<div class="section-header">
+<h2>My Fees</h2>
+<div class="toolbar">
+<select id="feesTerm" onchange="renderParentFees()"><option>Term 1</option><option>Term 2</option><option>Term 3</option></select>
+<input id="feesYear" type="text" placeholder="e.g. 2026/2027" onchange="renderParentFees()" style="max-width:140px;">
+</div>
+</div>
+<div id="feesBody"></div>
+</div>
+</div>
+
 <div class="page" id="page-settings">
 
 <div class="two-columns">
@@ -1509,6 +1531,24 @@ Can record school income (Finance)
 </div>
 
 <!-- CHANGE A TEACHER'S PASSWORD -->
+<div class="modal" id="feeScheduleModal">
+<div class="modal-content" style="max-width:560px;">
+<div class="modal-header">
+<h2>Fees Due per Class</h2>
+<button onclick="closeModal('feeScheduleModal')">✕</button>
+</div>
+<p class="muted" style="margin-top:-6px;">Amounts in GH₵ for one child in each class. Parents see the balance after payments.</p>
+<div class="toolbar" style="margin-bottom:10px;">
+<select id="fsTerm" onchange="renderFeeSchedule()"><option>Term 1</option><option>Term 2</option><option>Term 3</option></select>
+<input id="fsYear" type="text" placeholder="e.g. 2026/2027" onchange="renderFeeSchedule()" style="max-width:140px;">
+</div>
+<div id="fsBody" style="overflow-x:auto;"></div>
+<div class="modal-footer">
+<button type="button" class="btn btn-primary" onclick="saveFeeSchedule()">Save Fees Due</button>
+</div>
+</div>
+</div>
+
 <div class="modal" id="passwordResetModal">
 <div class="modal-content" style="max-width:460px;">
 <div class="modal-header">
@@ -1518,8 +1558,9 @@ Can record school income (Finance)
 <p class="muted" id="pwResetWho" style="margin-top:-6px;"></p>
 <form onsubmit="return saveTeacherPassword(event)">
 <input type="hidden" id="pwResetStaffId">
+<input type="hidden" id="pwResetParent">
 <div class="field">
-<label>New password (at least 6 characters)</label>
+<label>New password (at least 8 characters)</label>
 <div style="display:flex;gap:8px;">
 <input id="pwResetInput" type="text" required minlength="8" autocomplete="off">
 <button type="button" class="btn btn-light" onclick="fillGeneratedPassword()">Generate</button>
@@ -1568,7 +1609,7 @@ const NAV_ITEMS = {
     admin:   [["dashboard","Dashboard"],["students","Students"],["attendance","Attendance"],["staff","Staff"],["announcements","Announcements"],["reports","Report Cards"],["finance","Finance"],["credentials","Logins"],["settings","My Profile"]],
     proprietor: [["dashboard","Dashboard"],["students","Students"],["attendance","Attendance"],["staff","Staff"],["announcements","Announcements"],["reports","Report Cards"],["finance","Finance"],["credentials","Logins"],["settings","My Profile"]],
     teacher: [["dashboard","Dashboard"],["students","Students"],["attendance","Attendance"],["announcements","Announcements"],["reports","Report Cards"],["settings","My Profile"]],
-    parent:  [["dashboard","Dashboard"],["announcements","Announcements"],["reports","Report Cards"],["settings","My Profile"]]
+    parent:  [["dashboard","Dashboard"],["announcements","Announcements"],["reports","Report Cards"],["fees","My Fees"],["settings","My Profile"]]
 };
 
 let classes = ["Creche","Nursery 1","Nursery 2","KG 1","KG 2","Basic 1","Basic 2","Basic 3"];
@@ -1610,6 +1651,7 @@ let studentScores = {};
 
 // income records entered by Proprietor / Administrator / staff they allow
 let financeRecords = [];
+let feeSchedule = {};
 let nextFinanceId = 1;
 
 let currentUser = null;
@@ -1661,6 +1703,7 @@ const SYNC_KEYS = {
     proprietorName:              { get: ()=>USERS.proprietor.name,       set: v=>{ USERS.proprietor.name = v; } },
     proprietorPhoto:             { get: ()=>USERS.proprietor.photo,      set: v=>{ USERS.proprietor.photo = v; } },
     financeRecords:              { get: ()=>financeRecords,              set: v=>{ financeRecords = v; } },
+    feeSchedule:                 { get: ()=>feeSchedule,                 set: v=>{ feeSchedule = v || {}; } },
     nextFinanceId:               { get: ()=>nextFinanceId,               set: v=>{ nextFinanceId = v; } }
 };
 
@@ -1828,6 +1871,7 @@ function refreshAllViews(){
     renderAttendance();
     populateReportStudentSelect();
     renderFinance();
+    if(currentUser.role === "parent") renderParentFees();
     if(isAdminLike(currentUser.role)) renderCredentials();
 }
 
@@ -2253,11 +2297,12 @@ function goToPage(key){
     document.getElementById("page-"+key).classList.add("active");
     document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active", b.dataset.page===key));
     const titles = { dashboard:"Dashboard", students:"Students", attendance:"Attendance", staff:"Staff Directory", announcements:"Announcements", reports:"Report Cards", settings:"My Profile", finance:"Finance", credentials:"Usernames & Passwords" };
-    document.getElementById("pageTitle").textContent = titles[key] || key;
+    document.getElementById("pageTitle").textContent = titles[key] || (key === "fees" ? "My Fees" : key);
     document.getElementById("sidebar").classList.remove("open");
     if(key === "settings") loadSettingsPage();
     if(key === "finance") openFinancePage();
     if(key === "credentials") renderCredentials();
+    if(key === "fees") renderParentFees();
     if(pendingRemoteRefresh && key !== "reports"){ pendingRemoteRefresh = false; refreshAllViews(); }
 }
 
@@ -3192,6 +3237,92 @@ function sheetPeriod(){
 }
 
 // total paid per student and category for one term/year (in pesewas); records not tied to a student go in "unlinked"
+const FEE_DUE_CATEGORIES = ["School Fees","Feeding Fees","Bus Fees"];
+
+function defaultFeeYear(){
+    const years = Object.keys(feeSchedule).map(k => k.split("|")[1])
+        .concat(financeRecords.map(r => r.year || "")).filter(Boolean).sort();
+    return years.length ? years[years.length - 1] : "2026/2027";
+}
+
+function renderParentFees(){
+    const body = document.getElementById("feesBody");
+    if(!body) return;
+    const yearEl = document.getElementById("feesYear");
+    if(!yearEl.value) yearEl.value = defaultFeeYear();
+    const term = document.getElementById("feesTerm").value;
+    const year = yearEl.value.trim();
+    const sched = feeSchedule[`${term}|${year}`] || {};
+    if(!students.length){ body.innerHTML = '<p class="muted">No child is linked to this login yet.</p>'; return; }
+    body.innerHTML = students.map(st=>{
+        const due = sched[st.cls] || {};
+        const mine = financeRecords.filter(r => Number(r.studentId) === Number(st.id) && r.term === term && (r.year || "") === year);
+        let tDue = 0, tPaid = 0;
+        const rows = FEE_DUE_CATEGORIES.map(cat=>{
+            const d = Math.round(Number(due[cat] || 0) * 100);
+            const p = mine.filter(r => r.category === cat).reduce((a, r) => a + Math.round(Number(r.amount) * 100), 0);
+            if(!d && !p) return "";
+            tDue += d; tPaid += p;
+            const bal = d - p;
+            const txt = bal > 0 ? formatMoney(bal) : (bal < 0 ? formatMoney(-bal) + " credit" : "Paid ✓");
+            return `<tr><td>${cat}</td><td>${formatMoney(d)}</td><td>${formatMoney(p)}</td><td style="font-weight:bold;color:${bal > 0 ? "var(--red)" : "var(--green)"};">${txt}</td></tr>`;
+        }).join("");
+        const bal = tDue - tPaid;
+        let status;
+        if(!tDue && !tPaid) status = '<span class="muted">No fees or payments recorded for this term yet.</span>';
+        else if(!tDue) status = '<span class="muted">The school has not set the fee amounts for this term yet. Paid so far: ' + formatMoney(tPaid) + '.</span>';
+        else if(bal > 0) status = '<span style="font-weight:bold;color:var(--red);font-size:17px;">Owing ' + formatMoney(bal) + '</span>';
+        else status = '<span style="font-weight:bold;color:var(--green);font-size:17px;">Fully paid ✓</span>';
+        const hist = mine.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))
+            .map(r => `<tr><td>${escapeHtml(r.date || "")}</td><td>${escapeHtml(r.category || "")}</td><td>${formatMoney(Math.round(Number(r.amount) * 100))}</td><td>${escapeHtml(r.method || "")}</td></tr>`).join("");
+        return `<div style="margin-bottom:22px;">
+<h3 style="margin:0 0 4px;">${escapeHtml(st.name)} <span class="muted" style="font-size:13px;">(${escapeHtml(st.cls)})</span></h3>
+<div style="margin-bottom:10px;">${status}</div>
+${rows ? `<div style="overflow-x:auto;"><table><thead><tr><th>Item</th><th>Due</th><th>Paid</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+${hist ? `<p class="muted" style="margin:12px 0 4px;font-weight:bold;">Payments made</p><div style="overflow-x:auto;"><table><thead><tr><th>Date</th><th>Item</th><th>Amount</th><th>Method</th></tr></thead><tbody>${hist}</tbody></table></div>` : ""}
+</div>`;
+    }).join("");
+}
+
+function openFeeSchedule(){
+    if(!canManageFinance()) return;
+    const y = document.getElementById("financeYear").value.trim();
+    document.getElementById("fsYear").value = y || defaultFeeYear();
+    renderFeeSchedule();
+    document.getElementById("feeScheduleModal").classList.add("open");
+}
+
+function renderFeeSchedule(){
+    const key = `${document.getElementById("fsTerm").value}|${document.getElementById("fsYear").value.trim()}`;
+    const sched = feeSchedule[key] || {};
+    let html = '<table><thead><tr><th>Class</th><th>School</th><th>Feeding</th><th>Bus</th></tr></thead><tbody>';
+    classes.forEach((c, ci)=>{
+        html += `<tr><td>${escapeHtml(c)}</td>` + FEE_DUE_CATEGORIES.map((cat, ki)=>{
+            const v = (sched[c] || {})[cat];
+            return `<td><input id="fs_${ci}_${ki}" type="number" min="0" step="0.01" inputmode="decimal" value="${v ? v : ""}" style="width:90px;"></td>`;
+        }).join("") + "</tr>";
+    });
+    document.getElementById("fsBody").innerHTML = html + "</tbody></table>";
+}
+
+function saveFeeSchedule(){
+    if(!canManageFinance()) return;
+    const year = document.getElementById("fsYear").value.trim();
+    if(!year){ alert("Please enter the academic year, e.g. 2026/2027."); return; }
+    const key = `${document.getElementById("fsTerm").value}|${year}`;
+    const out = {};
+    classes.forEach((c, ci)=>{
+        FEE_DUE_CATEGORIES.forEach((cat, ki)=>{
+            const v = Math.round(Number(document.getElementById(`fs_${ci}_${ki}`).value) * 100) / 100;
+            if(isFinite(v) && v > 0){ (out[c] = out[c] || {})[cat] = v; }
+        });
+    });
+    feeSchedule[key] = out;
+    saveData();
+    closeModal("feeScheduleModal");
+    alert("Fees due saved. Parents can now see what they owe.");
+}
+
 function feeMap(term, year){
     const byStudent = {};
     const unlinked = {};
@@ -3500,11 +3631,11 @@ function credentialRows(){
     students.forEach(s=>{
         if(!s.parentUsername) return;
         const key = s.parentUsername.toLowerCase();
-        if(!parents[key]) parents[key] = { name:s.guardian, username:s.parentUsername, password:memoPw(s.parentUsername), kids:[] };
+        if(!parents[key]) parents[key] = { name:s.guardian, username:s.parentUsername, password:memoPw(s.parentUsername), contact:s.contact || "", kids:[] };
         parents[key].kids.push(`${s.name} (${s.cls})`);
     });
     Object.values(parents).forEach(pr=>{
-        rows.push({ role:"Parent", name:pr.name, details:"Parent of " + pr.kids.join(", "), username:pr.username, password:pr.password });
+        rows.push({ role:"Parent", name:pr.name, details:"Parent of " + pr.kids.join(", "), username:pr.username, password:pr.password, contact:pr.contact });
     });
     return rows;
 }
@@ -3532,12 +3663,13 @@ function describePasswordAge(iso){
 }
 
 function credentialActions(r){
+    const act = r.staffId ? `openTeacherPasswordModal(${r.staffId})` : `openParentPasswordModal(${JSON.stringify(r.username).replace(/"/g, "&quot;")})`;
     const phone = formatPhoneForWhatsApp(r.contact);
     const text = `*${SCHOOL_NAME}*\n\nGood morning ${r.name}. Your login for today:\nUsername: ${r.username}\nPassword: ${r.password}`;
     const wa = phone
         ? ` <a class="badge green" style="text-decoration:none;" target="_blank" rel="noopener" href="https://wa.me/${phone}?text=${encodeURIComponent(text)}">WhatsApp</a>`
         : "";
-    return `<button type="button" class="btn-light" style="border:none;border-radius:7px;padding:6px 9px;font-size:12px;font-weight:bold;" onclick="openTeacherPasswordModal(${r.staffId})">Change</button>${wa}`;
+    return `<button type="button" class="btn-light" style="border:none;border-radius:7px;padding:6px 9px;font-size:12px;font-weight:bold;" onclick="${act}">Change</button>${wa}`;
 }
 
 function openTeacherPasswordModal(staffId){
@@ -3545,10 +3677,48 @@ function openTeacherPasswordModal(staffId){
     const member = staff.find(s => s.id === staffId);
     if(!member) return;
     document.getElementById("pwResetStaffId").value = member.id;
+    document.getElementById("pwResetParent").value = "";
     document.getElementById("pwResetWho").textContent = member.name + " — username: " + member.username;
     document.getElementById("pwResetInput").value = "";
     document.getElementById("passwordResetModal").classList.add("open");
     document.getElementById("pwResetInput").focus();
+}
+
+function openParentPasswordModal(username){
+    if(!currentUser || !isAdminLike(currentUser.role)) return;
+    const kid = students.find(s => String(s.parentUsername || "").toLowerCase() === String(username).toLowerCase());
+    if(!kid) return;
+    document.getElementById("pwResetStaffId").value = "";
+    document.getElementById("pwResetParent").value = username;
+    document.getElementById("pwResetWho").textContent = (kid.guardian || "Parent") + " — username: " + username;
+    document.getElementById("pwResetInput").value = "";
+    document.getElementById("passwordResetModal").classList.add("open");
+    document.getElementById("pwResetInput").focus();
+}
+
+async function saveParentPassword(e, username){
+    e.preventDefault();
+    if(!currentUser || !isAdminLike(currentUser.role)) return false;
+    const kid = students.find(s => String(s.parentUsername || "").toLowerCase() === username.toLowerCase());
+    const next = document.getElementById("pwResetInput").value.trim();
+    if(!kid) return false;
+    if(next.length < 8){ alert("The password must be at least 8 characters."); return false; }
+    const btn = e.submitter;
+    if(btn) btn.disabled = true;
+    try{
+        await callAccounts({ action:"save", username:username, password:next, role:"parent", full_name:kid.guardian || "", phone:kid.contact || "" });
+    } catch(err){
+        alert("The password could not be changed: " + err.message);
+        if(btn) btn.disabled = false;
+        return false;
+    }
+    if(btn) btn.disabled = false;
+    pwMemo[username.toLowerCase()] = next;
+    closeModal("passwordResetModal");
+    credShowPasswords = true;
+    renderCredentials();
+    document.getElementById("credStatus").textContent = `Password changed for ${kid.guardian || username}. New password: ${next}`;
+    return false;
 }
 
 function fillGeneratedPassword(){
@@ -3558,6 +3728,8 @@ function fillGeneratedPassword(){
 async function saveTeacherPassword(e){
     e.preventDefault();
     if(!currentUser || !isAdminLike(currentUser.role)) return false;
+    const parentUser = document.getElementById("pwResetParent").value;
+    if(parentUser) return saveParentPassword(e, parentUser);
     const member = staff.find(s => s.id === Number(document.getElementById("pwResetStaffId").value));
     const next = document.getElementById("pwResetInput").value.trim();
     if(!member) return false;
@@ -3637,7 +3809,7 @@ function renderCredentials(){
         <td style="${mono}">${escapeHtml(r.username)}</td>
         <td style="${mono}">${credShowPasswords ? escapeHtml(r.password || "—") : (r.password ? "••••••••" : "—")}</td>
         <td>${r.staffId ? escapeHtml(describePasswordAge(r.changedAt)) : "—"}</td>
-        <td>${r.staffId ? credentialActions(r) : ""}</td>
+        <td>${(r.staffId || r.role === "Parent") ? credentialActions(r) : ""}</td>
     </tr>`).join("");
     if(!list.length) document.getElementById("credTable").innerHTML = '<tr><td colspan="7" class="muted">No logins found.</td></tr>';
 }
@@ -4094,5 +4266,10 @@ connectDatabase();
 
 </script>
 
+<script>
+if("serviceWorker" in navigator && location.protocol === "https:"){
+    window.addEventListener("load", function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); });
+}
+</script>
 </body>
 </html>
