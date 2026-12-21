@@ -1409,6 +1409,7 @@ Parents
 <button type="button" class="btn btn-primary" id="financeTabSheet" style="width:auto;" onclick="showFinanceTab('sheet')">Fees Sheet</button>
 <button type="button" class="btn btn-light" id="financeTabRecords" onclick="showFinanceTab('records')">Record &amp; History</button>
 <button type="button" class="btn btn-light" onclick="openFeeSchedule()">Set Fees Due</button>
+<button type="button" class="btn btn-light" onclick="openSmsSettings()">SMS Alerts</button>
 </div>
 
 <div class="card hidden" id="financeSheetCard" style="margin-bottom:15px;">
@@ -1654,6 +1655,33 @@ Can record school income (Finance)
 </div>
 
 <!-- CHANGE A TEACHER'S PASSWORD -->
+<div class="modal" id="smsModal">
+<div class="modal-content" style="max-width:520px;">
+<div class="modal-header">
+<h2>SMS Alerts to Parents</h2>
+<button onclick="closeModal('smsModal')">✕</button>
+</div>
+<p class="muted" id="smsState" style="margin-top:-6px;"></p>
+<div class="form-grid">
+<div class="field"><label>SMS company</label>
+<select id="smsProvider"><option value="arkesel">Arkesel</option><option value="mnotify">mNotify</option></select></div>
+<div class="field"><label>Sender ID (up to 11 letters)</label>
+<input id="smsSender" type="text" maxlength="11" placeholder="e.g. CTGSchool"></div>
+<div class="field full"><label>API key</label>
+<input id="smsKey" type="password" autocomplete="off" placeholder="Paste the key from your SMS company"></div>
+</div>
+<label style="display:flex;gap:8px;align-items:center;margin:10px 0;"><input type="checkbox" id="smsEnabled"> Text the parent when a fee payment is recorded</label>
+<div class="field"><label>Send a test message to</label>
+<input id="smsTestPhone" type="tel" placeholder="e.g. 0241234567"></div>
+<div id="smsMsg" style="min-height:20px;font-weight:bold;margin:8px 0;"></div>
+<div id="smsLog" class="muted" style="font-size:12px;"></div>
+<div class="modal-footer">
+<button type="button" class="btn btn-light" onclick="sendSmsTest()">Send Test</button>
+<button type="button" class="btn btn-primary" onclick="saveSmsSettings()">Save</button>
+</div>
+</div>
+</div>
+
 <div class="modal" id="feeScheduleModal">
 <div class="modal-content" style="max-width:560px;">
 <div class="modal-header">
@@ -3310,6 +3338,7 @@ function addFinanceRecord(e){
 
     const student = studentId ? students.find(s => s.id === studentId) : null;
 
+    const newRecordId = nextFinanceId;
     financeRecords.push({
         id: nextFinanceId++,
         date, category,
@@ -3331,6 +3360,7 @@ function addFinanceRecord(e){
     refreshDashboard();
     saveData();
     showFinanceMsg("Income recorded: " + formatMoney(Math.round(amount * 100)) + " (" + category + ")", false);
+    notifyPaymentSms(newRecordId, category, !!student);
     return false;
 }
 
@@ -3413,6 +3443,76 @@ ${rows ? `<div style="overflow-x:auto;"><table><thead><tr><th>Item</th><th>Due</
 ${hist ? `<p class="muted" style="margin:12px 0 4px;font-weight:bold;">Payments made</p><div style="overflow-x:auto;"><table><thead><tr><th>Date</th><th>Item</th><th>Amount</th><th>Method</th></tr></thead><tbody>${hist}</tbody></table></div>` : ""}
 </div>`;
     }).join("");
+}
+
+async function callSms(body){
+    const { data, error } = await supabaseClient.functions.invoke("send-sms", { body });
+    if(error){
+        let msg = error.message;
+        try{ const b = await error.context.clone().json(); if(b && b.error) msg = b.error; } catch(e){ /* not JSON */ }
+        throw new Error(msg);
+    }
+    if(data && data.error) throw new Error(data.error);
+    return data;
+}
+
+async function notifyPaymentSms(recordId, category, hasStudent){
+    if(!hasStudent || !FEE_DUE_CATEGORIES.includes(category)) return;
+    try{
+        const { data, error } = await supabaseClient.functions.invoke("send-sms", { body:{ action:"payment", record_id: recordId } });
+        let res = data;
+        if(error){ try{ res = await error.context.clone().json(); } catch(e){ res = { error: error.message }; } }
+        if(res && res.sent) showFinanceMsg("Payment recorded. SMS sent to the parent ✓", false);
+        else if(res && res.error) showFinanceMsg("Payment recorded, but the SMS was not sent: " + res.error, true);
+    } catch(e){ /* the payment is saved either way */ }
+}
+
+function smsSay(text, bad){
+    const el = document.getElementById("smsMsg");
+    el.style.color = bad ? "var(--red)" : "var(--green)";
+    el.textContent = text;
+}
+
+async function openSmsSettings(){
+    if(!canManageFinance()) return;
+    document.getElementById("smsMsg").textContent = "";
+    document.getElementById("smsKey").value = "";
+    document.getElementById("smsModal").classList.add("open");
+    try{
+        const st = await callSms({ action:"status" });
+        document.getElementById("smsProvider").value = st.provider || "arkesel";
+        document.getElementById("smsSender").value = st.sender || "";
+        document.getElementById("smsEnabled").checked = !!st.enabled;
+        document.getElementById("smsKey").placeholder = st.has_key ? "Key saved. Leave blank to keep it" : "Paste the key from your SMS company";
+        document.getElementById("smsState").textContent = !st.has_key || !st.sender ? "Not set up yet." : (st.enabled ? "SMS alerts are ON." : "SMS alerts are OFF.");
+        document.getElementById("smsLog").innerHTML = (st.log && st.log.length)
+            ? "<b>Latest messages</b><br>" + st.log.map(l => `${escapeHtml(new Date(l.created_at).toLocaleString())} · ${escapeHtml(l.phone_hint || "")} · <b>${escapeHtml(l.status)}</b>${l.status === "failed" ? " · " + escapeHtml(String(l.detail || "").slice(0, 120)) : ""}`).join("<br>")
+            : "";
+    } catch(err){ smsSay(err.message, true); }
+}
+
+async function saveSmsSettings(){
+    try{
+        await callSms({
+            action:"save",
+            provider: document.getElementById("smsProvider").value,
+            sender: document.getElementById("smsSender").value,
+            api_key: document.getElementById("smsKey").value,
+            enabled: document.getElementById("smsEnabled").checked
+        });
+        smsSay("Saved ✓", false);
+        document.getElementById("smsKey").value = "";
+        document.getElementById("smsState").textContent = document.getElementById("smsEnabled").checked ? "SMS alerts are ON." : "SMS alerts are OFF.";
+    } catch(err){ smsSay(err.message, true); }
+}
+
+async function sendSmsTest(){
+    smsSay("Sending…", false);
+    try{
+        await saveSmsSettings();
+        await callSms({ action:"test", phone: document.getElementById("smsTestPhone").value });
+        smsSay("Test message sent ✓ Check the phone.", false);
+    } catch(err){ smsSay(err.message, true); }
 }
 
 function openFeeSchedule(){
