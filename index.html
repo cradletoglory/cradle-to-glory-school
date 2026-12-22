@@ -1670,7 +1670,14 @@ Can record school income (Finance)
 <div class="field full"><label>API key</label>
 <input id="smsKey" type="password" autocomplete="off" placeholder="Paste the key from your SMS company"></div>
 </div>
-<label style="display:flex;gap:8px;align-items:center;margin:10px 0;"><input type="checkbox" id="smsEnabled"> Text the parent when a fee payment is recorded</label>
+<label style="display:flex;gap:8px;align-items:center;margin:10px 0;"><input type="checkbox" id="smsEnabled"> Turn SMS alerts ON (fee payments and attendance)</label>
+<div class="field"><label>Attendance texts to parents (sent when the teacher taps Save Attendance, today only)</label>
+<select id="smsAttMode">
+<option value="off">Off</option>
+<option value="absent">Absent children only</option>
+<option value="absent_late">Absent and late children</option>
+<option value="all">All children (present, late, absent)</option>
+</select></div>
 <div class="field"><label>Send a test message to</label>
 <input id="smsTestPhone" type="tel" placeholder="e.g. 0241234567"></div>
 <div id="smsMsg" style="min-height:20px;font-weight:bold;margin:8px 0;"></div>
@@ -3113,10 +3120,22 @@ function setAttendance(cls, date, studentId, status){
     saveData();
 }
 
-function saveAttendance(){
+async function saveAttendance(){
     refreshDashboard();
     saveData();
+    const cls = document.getElementById("attendanceClass").value;
+    const date = document.getElementById("attendanceDate").value || new Date().toISOString().slice(0,10);
     alert("Attendance saved for this class and date.");
+    // Text the parents (only if the school has turned attendance texts on)
+    try{
+        const { data, error } = await supabaseClient.functions.invoke("send-sms", { body:{ action:"attendance", class: cls, date } });
+        let res = data;
+        if(error){ try{ res = await error.context.clone().json(); } catch(e){ res = null; } }
+        if(!res) return;
+        if(res.sent > 0 && !res.failed) alert("SMS sent to " + res.sent + " parent" + (res.sent === 1 ? "" : "s") + ".");
+        else if(res.failed) alert("SMS sent to " + (res.sent || 0) + " parent(s), but " + res.failed + " could not be sent. " + (res.error_detail || ""));
+        else if(res.error && !/Not allowed/.test(res.error)) alert("The SMS was not sent: " + res.error);
+    } catch(e){ /* attendance is saved either way */ }
 }
 
 /* ============ TERMINAL REPORT GENERATOR ============ */
@@ -3483,6 +3502,7 @@ async function openSmsSettings(){
         document.getElementById("smsProvider").value = st.provider || "arkesel";
         document.getElementById("smsSender").value = st.sender || "";
         document.getElementById("smsEnabled").checked = !!st.enabled;
+        document.getElementById("smsAttMode").value = st.attendance_mode || "off";
         document.getElementById("smsKey").placeholder = st.has_key ? "Key saved. Leave blank to keep it" : "Paste the key from your SMS company";
         document.getElementById("smsState").textContent = !st.has_key || !st.sender ? "Not set up yet." : (st.enabled ? "SMS alerts are ON." : "SMS alerts are OFF.");
         document.getElementById("smsLog").innerHTML = (st.log && st.log.length)
@@ -3498,7 +3518,8 @@ async function saveSmsSettings(){
             provider: document.getElementById("smsProvider").value,
             sender: document.getElementById("smsSender").value,
             api_key: document.getElementById("smsKey").value,
-            enabled: document.getElementById("smsEnabled").checked
+            enabled: document.getElementById("smsEnabled").checked,
+            attendance_mode: document.getElementById("smsAttMode").value
         });
         smsSay("Saved ✓", false);
         document.getElementById("smsKey").value = "";
